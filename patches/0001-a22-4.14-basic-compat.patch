@@ -1,0 +1,29 @@
+--- a/KernelSU/kernel/hook/syscall_hook.h	2026-12-15 23:55:58
++++ b/KernelSU/kernel/hook/syscall_hook.h	2026-12-15 23:55:59
+@@ -1,9 +1,13 @@
+ #ifndef __KSU_H_KSU_SYSCALL_HOOK
+ #define __KSU_H_KSU_SYSCALL_HOOK
+ #include <asm/syscall.h>
++#include <linux/version.h>
+ 
+ #if defined(__x86_64__)
+ typedef sys_call_ptr_t syscall_fn_t;
++#elif defined(__aarch64__) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0)
++/* 4.14 arm64 has no syscall_fn_t; the syscall table stores void pointers. */
++typedef long (*syscall_fn_t)(const struct pt_regs *);
+ #endif
+ 
+ extern syscall_fn_t *ksu_syscall_table;
+--- a/KernelSU/kernel/core/init.c	2026-12-15 23:55:58
++++ b/KernelSU/kernel/core/init.c	2026-12-15 23:55:59
+@@ -22,6 +22,10 @@
+ #include "selinux/selinux.h"
+ #include "hook/syscall_hook.h"
+ 
++#ifndef MODULE_IMPORT_NS
++#define MODULE_IMPORT_NS(ns)
++#endif
++
+ #if defined(__x86_64__)
+ #include <asm/cpufeature.h>
+ #include <linux/version.h>
