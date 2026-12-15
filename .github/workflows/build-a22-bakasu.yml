@@ -1,0 +1,111 @@
+name: Build A22 kernel with BakaSU (non-GKI KernelSU)
+
+# Laboratory fallback: BakaSU is a KernelSU-based root solution with an
+# explicit non-GKI compatibility layer (Samsung SELinux porting included).
+# Source kernel: Samsung OSRC A225FXXSBDYE1 (4.14.186, a22).
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "BakaSU branch/tag"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev python3 xz-utils cpio rsync
+
+      - name: Download AOSP clang r383902 and GCC 4.9 aarch64
+        run: |
+          set -euo pipefail
+          mkdir -p toolchain/clang/host/linux-x86/clang-r383902
+          mkdir -p toolchain/gcc/linux-x86/aarch64
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
+            'https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902b.tar.gz' \
+            -o /tmp/clang.tar.gz
+          tar -xzf /tmp/clang.tar.gz -C toolchain/clang/host/linux-x86/clang-r383902
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
+            'https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/heads/android11-release.tar.gz' \
+            -o /tmp/gcc.tar.gz
+          tar -xzf /tmp/gcc.tar.gz -C toolchain/gcc/linux-x86/aarch64
+          ls -l toolchain/gcc/linux-x86/aarch64/bin/aarch64-linux-androidkernel-ld
+
+      - name: Clone BakaSU and integrate
+        run: |
+          set -euo pipefail
+          git clone https://github.com/Baka-SU/BakaSU.git KernelSU
+          git -C KernelSU checkout "${{ inputs.ref }}"
+          git -C KernelSU log -1 --format='%H %ci %s'
+          ln -s ../KernelSU/kernel drivers/kernelsu
+          printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          grep -n kernelsu drivers/Makefile drivers/Kconfig | head
+
+      - name: Build kernel
+        run: |
+          set -euo pipefail
+          export ARCH=arm64
+          export CROSS_COMPILE="$PWD/toolchain/gcc/linux-x86/aarch64/bin/aarch64-linux-androidkernel-"
+          export CC="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin/clang"
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export PATH="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin:$PWD/toolchain/gcc/linux-x86/aarch64/bin:$PATH"
+          make O=out a22_ksu_defconfig 2>&1 | tee build.log
+          scripts/config --file out/.config \
+            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957" \
+            -e KPROBES -e KPROBE_EVENTS -e KSU -e KSU_DEBUG -e KSU_MULTI_MANAGER_SUPPORT
+          make O=out olddefconfig 2>&1 | tee -a build.log
+          make O=out -j"$(nproc)" KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y 2>&1 | tee -a build.log
+          make O=out kernelrelease | tee -a build.log
+          grep -E 'CONFIG_(KSU|KPROBES|LOCALVERSION)' out/.config | tee -a build.log
+          ls -l out/arch/arm64/boot/Image
+          file out/arch/arm64/boot/Image
+
+      - name: Collect outputs
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cp out/arch/arm64/boot/Image artifacts/Image 2>/dev/null || true
+          cp out/.config artifacts/config.txt 2>/dev/null || true
+          cp out/System.map artifacts/System.map 2>/dev/null || true
+          cp out/Module.symvers artifacts/Module.symvers 2>/dev/null || true
+          cp build.log artifacts/build.log 2>/dev/null || true
+          (cd artifacts && sha256sum * > SHA256SUMS) || true
+          ls -la artifacts
+
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a22-bakasu-${{ inputs.ref }}-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo '## A22 BakaSU build'
+            echo ''
+            echo "ref: ${{ inputs.ref }}"
+            [ -f artifacts/Image ] && { echo '### Image'; sha256sum artifacts/Image; ls -l artifacts/Image; }
+            [ -f artifacts/config.txt ] && { echo '### config'; grep -E 'CONFIG_(KSU|KPROBES|LOCALVERSION)' artifacts/config.txt || true; }
+          } >> "$GITHUB_STEP_SUMMARY"
