@@ -1,0 +1,20 @@
+--- a/security/selinux/hooks.c	2026-12-16 01:13:09
++++ b/security/selinux/hooks.c	2026-12-16 01:13:09
+@@ -385,7 +385,7 @@
+ 	return 0;
+ }
+ 
+-static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry);
++int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry);
+ 
+ /*
+  * Try reloading inode security labels that have been marked as invalid.  The
+@@ -1661,7 +1661,7 @@
+ }
+ 
+ /* The inode's security attributes must be initialized before first use. */
+-static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry)
++int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry)
+ {
+ 	struct superblock_security_struct *sbsec = NULL;
+ 	struct inode_security_struct *isec = inode->i_security;
