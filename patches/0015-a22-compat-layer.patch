@@ -1,0 +1,115 @@
+--- a/KernelSU/kernel/Kbuild	2026-12-16 02:38:22
++++ b/KernelSU/kernel/Kbuild	2026-12-16 02:38:22
+@@ -1,4 +1,5 @@
+ kernelsu-objs := core/init.o
++kernelsu-objs += a22_compat.o
+ 
+ kernelsu-objs += feature/kernel_umount.o
+ kernelsu-objs += feature/sucompat.o
+@@ -121,5 +122,6 @@
+ 
+ ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-missing-prototypes
+ ccflags-y += -Wno-declaration-after-statement -Wno-unused-function
++ccflags-y += -include $(src)/a22_compat.h
+ 
+ # Keep a new line here!! Because someone may append config
+--- /dev/null	2026-12-16 02:38:20
++++ b/KernelSU/kernel/a22_compat.h	2026-12-16 02:38:22
+@@ -0,0 +1,54 @@
++#ifndef __KSU_A22_COMPAT_H
++#define __KSU_A22_COMPAT_H
++
++#include <linux/version.h>
++#include <linux/sched/task.h>
++#include <linux/uaccess.h>
++#include <linux/mm.h>
++#include <linux/syscalls.h>
++#include <asm/pgtable.h>
++
++#ifndef PTE_ADDR_LOW
++#define PTE_ADDR_LOW (((_AT(pteval_t, 1) << (48 - PAGE_SHIFT)) - 1) << PAGE_SHIFT)
++#endif
++#ifndef PTE_ADDR_MASK
++#define PTE_ADDR_MASK PTE_ADDR_LOW
++#endif
++#ifndef __pte_to_phys
++#define __pte_to_phys(pte) (pte_val(pte) & PTE_ADDR_MASK)
++#endif
++#ifndef __pud_to_phys
++#define __pud_to_phys(pud) __pte_to_phys(pud_pte(pud))
++#endif
++#ifndef __pmd_to_phys
++#define __pmd_to_phys(pmd) __pte_to_phys(pmd_pte(pmd))
++#endif
++#include "objsec.h"
++
++long ksu_a22_strncpy_from_user_nofault(char *dst, const void __user *unsafe_addr, long count);
++int ksu_a22_copy_from_user_nofault(void *dst, const void __user *src, size_t size);
++int ksu_a22_copy_to_user_nofault(void __user *dst, const void *src, size_t size);
++int ksu_a22_copy_to_kernel_nofault(void *dst, const void *src, size_t size);
++
++#define strncpy_from_user_nofault ksu_a22_strncpy_from_user_nofault
++#define copy_from_user_nofault ksu_a22_copy_from_user_nofault
++#define copy_to_user_nofault ksu_a22_copy_to_user_nofault
++#define copy_to_kernel_nofault ksu_a22_copy_to_kernel_nofault
++
++#ifndef ksys_close
++#define ksys_close(fd) sys_close(fd)
++#endif
++#define ksys_unshare(flags) sys_unshare(flags)
++#define __arm64_sys_setns(regs) sys_setns(regs)
++
++#ifndef TWA_RESUME
++#define TWA_RESUME true
++#endif
++
++static inline struct task_security_struct *ksu_a22_selinux_cred(const struct cred *cred)
++{
++    return cred->security;
++}
++#define selinux_cred ksu_a22_selinux_cred
++
++#endif
+--- /dev/null	2026-12-16 02:38:20
++++ b/KernelSU/kernel/a22_compat.c	2026-12-16 02:38:22
+@@ -0,0 +1,40 @@
++#include <linux/version.h>
++#include <linux/uaccess.h>
++#include <linux/mm.h>
++#include <linux/sched/task.h>
++
++long ksu_a22_strncpy_from_user_nofault(char *dst, const void __user *unsafe_addr, long count)
++{
++    mm_segment_t old_fs = get_fs();
++    long ret;
++
++    if (unlikely(count <= 0))
++        return 0;
++    set_fs(USER_DS);
++    pagefault_disable();
++    ret = strncpy_from_user(dst, unsafe_addr, count);
++    pagefault_enable();
++    set_fs(old_fs);
++    if (ret >= count) {
++        ret = count;
++        dst[ret - 1] = '\0';
++    } else if (ret > 0) {
++        ret++;
++    }
++    return ret;
++}
++
++int ksu_a22_copy_from_user_nofault(void *dst, const void __user *src, size_t size)
++{
++    return copy_from_user(dst, src, size);
++}
++
++int ksu_a22_copy_to_user_nofault(void __user *dst, const void *src, size_t size)
++{
++    return copy_to_user(dst, src, size);
++}
++
++int ksu_a22_copy_to_kernel_nofault(void *dst, const void *src, size_t size)
++{
++    return probe_kernel_write(dst, src, size);
++}
