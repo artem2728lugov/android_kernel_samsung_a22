@@ -109,12 +109,12 @@ jobs:
             DEFCONFIG=a22_defconfig
           fi
           make O=out "$DEFCONFIG" 2>&1 | tee build.log
+          scripts/config --file out/.config \
+            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957"
           if [ "${{ inputs.variant }}" = "ksu" ]; then
-            scripts/config --file out/.config \
-              -e KPROBES -e KPROBE_EVENTS -e KSU \
-              -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957"
-            make O=out olddefconfig 2>&1 | tee -a build.log
+            scripts/config --file out/.config -e KPROBES -e KPROBE_EVENTS -e KSU
           fi
+          make O=out olddefconfig 2>&1 | tee -a build.log
           make O=out -j"$(nproc)" KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
             2>&1 | tee -a build.log
           echo "=== kernelrelease"
