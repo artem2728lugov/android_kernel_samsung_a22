@@ -79,7 +79,10 @@ jobs:
           make O=out a22_ksu_defconfig 2>&1 | tee build.log
           scripts/config --file out/.config \
             -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957" \
-            -e KPROBES -e KPROBE_EVENTS -e KSU -e KSU_DEBUG -e KSU_MULTI_MANAGER_SUPPORT
+            -e KPROBES -e KPROBE_EVENTS -e KSU -e KSU_DEBUG -e KSU_MULTI_MANAGER_SUPPORT \
+            -e KSU_MANUAL_HOOK -d KSU_TRACEPOINT_HOOK \
+            -e KSU_MANUAL_HOOK_AUTO_SETUID_HOOK -e KSU_MANUAL_HOOK_AUTO_INITRC_HOOK \
+            -e KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
           make O=out olddefconfig 2>&1 | tee -a build.log
           make O=out -j"$(nproc)" KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y 2>&1 | tee -a build.log
           make O=out kernelrelease | tee -a build.log
