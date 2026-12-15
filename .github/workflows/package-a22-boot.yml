@@ -1,0 +1,130 @@
+name: Package A22 boot with a built Image
+
+# Packages a boot.img from the read-only A22 inputs release:
+#   - boot.img: current Magisk-patched dump (Samsung header v2, AVB footer)
+#   - magiskboot-aarch64: ARM static magiskboot
+# It restores the factory ramdisk from Magisk's .backup (magiskboot cpio
+# restore), replaces the kernel with the Image from a build run, repacks,
+# and verifies the result. Nothing is flashed here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: "Build run id in this repo that produced the Image artifact"
+        required: true
+        type: string
+      artifact_name:
+        description: "Artifact name with Image"
+        required: true
+        default: "a22-ksu-v3.2.2"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user-static xz-utils unzip
+
+      - name: Download read-only inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p inputs
+          gh release download a22-inputs-20261215 \
+            --repo "$GITHUB_REPOSITORY" --dir inputs
+          ls -l inputs
+          sha256sum -c - <<'EOF'
+          5fb36bcbc5460c582959d008f9dce735811b4471c22940961abc62e409a7562b  inputs/a22-boot-current.img
+          4c480c9ffc51b4b9d8c3760bb188fd1eb73972a90983963ef791bca6faa65d6c  inputs/magiskboot-aarch64
+          EOF
+          chmod +x inputs/magiskboot-aarch64
+
+      - name: Download built Image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          gh run download "${{ inputs.build_run }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            -n "${{ inputs.artifact_name }}" -D build
+          find build -maxdepth 3 -type f -print
+          test -f build/Image
+
+      - name: Unpack current boot and restore factory ramdisk
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cd work
+          cp ../inputs/a22-boot-current.img boot.img
+          qemu-aarch64-static ../inputs/magiskboot-aarch64 unpack boot.img
+          ls -l
+          # Magisk replaced /init and kept the original as .backup/init.xz.
+          # restore puts the factory init back and removes Magisk overlay files.
+          qemu-aarch64-static ../inputs/magiskboot-aarch64 cpio ramdisk.cpio restore
+          qemu-aarch64-static ../inputs/magiskboot-aarch64 cpio ramdisk.cpio ls | head -30
+
+      - name: Replace kernel and repack
+        run: |
+          set -euo pipefail
+          cd work
+          rm -f kernel
+          cp ../build/Image kernel
+          sha256sum kernel
+          qemu-aarch64-static ../inputs/magiskboot-aarch64 repack boot.img new-boot.img
+          ls -l new-boot.img
+          sha256sum new-boot.img
+
+      - name: Verify repacked image
+        run: |
+          set -euo pipefail
+          mkdir -p verify
+          cd verify
+          cp ../work/new-boot.img new-boot.img
+          qemu-aarch64-static ../inputs/magiskboot-aarch64 unpack new-boot.img
+          qemu-aarch64-static ../inputs/magiskboot-aarch64 cpio ramdisk.cpio ls | head -20
+          echo "=== sizes"
+          stat -c '%n %s' ../work/new-boot.img kernel ramdisk.cpio
+
+      - name: Collect outputs
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp work/new-boot.img out/new-boot.img 2>/dev/null || true
+          cp build/Image out/Image 2>/dev/null || true
+          cp build/build.log out/build.log 2>/dev/null || true
+          (cd out && sha256sum * > SHA256SUMS) || true
+          cat out/SHA256SUMS 2>/dev/null || true
+
+      - name: Upload packaged boot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a22-boot-${{ inputs.build_run }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo '## A22 boot package'
+            echo ''
+            echo "build_run: ${{ inputs.build_run }}"
+            echo "artifact: ${{ inputs.artifact_name }}"
+            echo ''
+            [ -f out/SHA256SUMS ] && { echo '### SHA256SUMS'; echo '```'; cat out/SHA256SUMS; echo '```'; }
+          } >> "$GITHUB_STEP_SUMMARY"
