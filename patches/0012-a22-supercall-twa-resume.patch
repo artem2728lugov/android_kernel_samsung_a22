@@ -1,0 +1,13 @@
+--- a/KernelSU/kernel/supercall/supercall.c	2026-12-16 02:27:39
++++ b/KernelSU/kernel/supercall/supercall.c	2026-12-16 02:27:39
+@@ -11,6 +11,10 @@
+ #include <linux/uaccess.h>
+ #include <linux/version.h>
+ 
++#ifndef TWA_RESUME
++#define TWA_RESUME true
++#endif
++
+ #include "uapi/supercall.h"
+ #include "supercall/internal.h"
+ #include "arch.h"
