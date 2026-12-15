@@ -1,0 +1,15 @@
+--- a/include/linux/vermagic.h	2026-12-16 01:49:31
++++ b/include/linux/vermagic.h	2026-12-16 01:49:31
+@@ -17,11 +17,8 @@
+ #else
+ #define MODULE_VERMAGIC_MODULE_UNLOAD ""
+ #endif
+-#ifdef CONFIG_MODVERSIONS
++/* A22 4.14 lab: keep the vendor vermagic token while MODVERSIONS is off. */
+ #define MODULE_VERMAGIC_MODVERSIONS "modversions "
+-#else
+-#define MODULE_VERMAGIC_MODVERSIONS ""
+-#endif
+ #ifndef MODULE_ARCH_VERMAGIC
+ #define MODULE_ARCH_VERMAGIC ""
+ #endif
