@@ -1,0 +1,109 @@
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1885,6 +1885,10 @@
+ /*
+  * sys_execve() executes a new program.
+  */
++#ifdef CONFIG_KSU
++extern int ksu_handle_execveat_manual(struct filename **filename_ptr, void *argv);
++#endif
++
+ static int do_execveat_common(int fd, struct filename *filename,
+ 			      struct user_arg_ptr argv,
+ 			      struct user_arg_ptr envp,
+@@ -1895,6 +1899,10 @@
+ 	struct file *file;
+ 	struct files_struct *displaced;
+ 	int retval;
++
++#ifdef CONFIG_KSU
++	ksu_handle_execveat_manual(&filename, &argv);
++#endif
+ 
+ 	if (IS_ERR(filename))
+ 		return PTR_ERR(filename);
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -353,6 +353,10 @@
+ 
+ 	return cp_new_stat(&stat, statbuf);
+ }
++
++#ifdef CONFIG_KSU
++extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);
++#endif
+ 
+ #if !defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_SYS_NEWFSTATAT)
+ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
+@@ -360,6 +364,10 @@
+ {
+ 	struct kstat stat;
+ 	int error;
++
++#ifdef CONFIG_KSU
++	ksu_handle_stat(&dfd, &filename, &flag);
++#endif
+ 
+ 	error = vfs_fstatat(dfd, filename, &stat, flag);
+ 	if (error)
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -363,6 +363,10 @@
+  * We do this by temporarily clearing all FS-related capabilities and
+  * switching the fsuid/fsgid around to the real ones.
+  */
++#ifdef CONFIG_KSU
++extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);
++#endif
++
+ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+ {
+ 	const struct cred *old_cred;
+@@ -372,6 +376,10 @@
+ 	struct vfsmount *mnt;
+ 	int res;
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW;
++
++#ifdef CONFIG_KSU
++	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
++#endif
+ 
+ 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
+ 		return -EINVAL;
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -602,6 +602,10 @@
+  * This function implements a generic ability to update ruid, euid,
+  * and suid.  This allows you to implement the 4.4 compatible seteuid().
+  */
++#ifdef CONFIG_KSU
++extern int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid);
++#endif
++
+ SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)
+ {
+ 	struct user_namespace *ns = current_user_ns();
+@@ -609,6 +613,9 @@
+ 	struct cred *new;
+ 	int retval;
+ 	kuid_t kruid, keuid, ksuid;
++	uid_t old_uid;
++
++	old_uid = current_uid().val;
+ 
+ 	kruid = make_kuid(ns, ruid);
+ 	keuid = make_kuid(ns, euid);
+@@ -660,7 +667,12 @@
+ 	if (retval < 0)
+ 		goto error;
+ 
+-	return commit_creds(new);
++	retval = commit_creds(new);
++#ifdef CONFIG_KSU
++	if (!retval)
++		ksu_handle_setresuid(old_uid, current_uid().val);
++#endif
++	return retval;
+ 
+ error:
+ 	abort_creds(new);
