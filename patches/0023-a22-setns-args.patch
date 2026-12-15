@@ -1,0 +1,26 @@
+--- a/KernelSU/kernel/a22_compat.h
++++ b/KernelSU/kernel/a22_compat.h
+@@ -1,6 +1,7 @@
+ #ifndef __KSU_A22_COMPAT_H
+ #define __KSU_A22_COMPAT_H
+ 
++#include <asm/ptrace.h>
+ #include <linux/version.h>
+ #include <linux/sched/task.h>
+ #include <linux/uaccess.h>
+@@ -39,7 +40,15 @@
+ #define ksys_close(fd) sys_close(fd)
+ #endif
+ #define ksys_unshare(flags) sys_unshare(flags)
++#if defined(__aarch64__)
++static inline long ksu_a22_sys_setns_regs(const struct pt_regs *regs)
++{
++    return sys_setns((int)regs->regs[0], (int)regs->regs[1]);
++}
++#define __arm64_sys_setns(regs) ksu_a22_sys_setns_regs(regs)
++#else
+ #define __arm64_sys_setns(regs) sys_setns(regs)
++#endif
+ 
+ #ifndef TWA_RESUME
+ #define TWA_RESUME true
