@@ -1,0 +1,12 @@
+--- a/KernelSU/kernel/supercall/supercall.c	2026-12-16 02:32:38
++++ b/KernelSU/kernel/supercall/supercall.c	2026-12-16 02:32:38
+@@ -73,7 +73,8 @@
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+         close_fd(fd);
+ #else
+-        ksys_close(fd);
++        /* 4.14 has sys_close(), not ksys_close(). */
++        sys_close(fd);
+ #endif
+     }
+ 
