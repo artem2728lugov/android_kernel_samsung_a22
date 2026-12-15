@@ -63,7 +63,7 @@ jobs:
             -o /tmp/gcc.tar.gz
           tar -xzf /tmp/gcc.tar.gz -C toolchain/gcc/linux-x86/aarch64
           chmod +x toolchain/clang/host/linux-x86/clang-r383902/bin/clang
-          ls -l toolchain/gcc/linux-x86/aarch64/aarch64-linux-android/bin/aarch64-linux-androidkernel-ld
+          ls -l toolchain/gcc/linux-x86/aarch64/bin/aarch64-linux-androidkernel-ld
           toolchain/clang/host/linux-x86/clang-r383902/bin/clang --version | head -2
 
       - name: Integrate KernelSU ${{ inputs.ksu_ref }}
@@ -99,10 +99,10 @@ jobs:
         run: |
           set -euo pipefail
           export ARCH=arm64
-          export CROSS_COMPILE="$PWD/toolchain/gcc/linux-x86/aarch64/aarch64-linux-android/bin/aarch64-linux-androidkernel-"
+          export CROSS_COMPILE="$PWD/toolchain/gcc/linux-x86/aarch64/bin/aarch64-linux-androidkernel-"
           export CC="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin/clang"
           export CLANG_TRIPLE=aarch64-linux-gnu-
-          export PATH="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin:$PWD/toolchain/gcc/linux-x86/aarch64/aarch64-linux-android/bin:$PATH"
+          export PATH="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin:$PWD/toolchain/gcc/linux-x86/aarch64/bin:$PATH"
           if [ "${{ inputs.variant }}" = "ksu" ]; then
             DEFCONFIG=a22_ksu_defconfig
           else
