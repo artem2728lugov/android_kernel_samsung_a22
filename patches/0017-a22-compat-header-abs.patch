@@ -1,0 +1,10 @@
+--- a/KernelSU/kernel/Kbuild	2026-12-16 02:46:20
++++ b/KernelSU/kernel/Kbuild	2026-12-16 02:46:20
+@@ -122,6 +122,6 @@
+ 
+ ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-missing-prototypes
+ ccflags-y += -Wno-declaration-after-statement -Wno-unused-function
+-ccflags-y += -include $(src)/a22_compat.h
++ccflags-y += -include $(abspath $(src))/a22_compat.h
+ 
+ # Keep a new line here!! Because someone may append config
