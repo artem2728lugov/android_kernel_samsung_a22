@@ -70,7 +70,9 @@ jobs:
         if: inputs.variant == 'ksu'
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "${{ inputs.ksu_ref }}" \
+          # Full history is required so KernelSU's Kbuild computes the
+          # release version code from rev-list --count (v3.2.2 -> 32425).
+          git clone --branch "${{ inputs.ksu_ref }}" \
             https://github.com/tiann/KernelSU.git KernelSU
           git -C KernelSU log -1 --format='%H %ci %s'
           ln -s ../KernelSU/kernel drivers/kernelsu
