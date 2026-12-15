@@ -1,0 +1,13 @@
+--- a/KernelSU/kernel/policy/allowlist.c	2026-12-16 01:48:10
++++ b/KernelSU/kernel/policy/allowlist.c	2026-12-16 01:48:10
+@@ -16,6 +16,10 @@
+ #include <linux/compiler_types.h>
+ 
+ #include "klog.h" // IWYU pragma: keep
++
++#ifndef TWA_RESUME
++#define TWA_RESUME true
++#endif
+ #include "ksu.h"
+ #include "runtime/ksud_boot.h"
+ #include "selinux/selinux.h"
