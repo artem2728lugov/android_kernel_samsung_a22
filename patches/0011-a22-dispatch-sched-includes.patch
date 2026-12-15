@@ -1,0 +1,13 @@
+--- a/KernelSU/kernel/supercall/dispatch.c	2026-12-16 02:16:21
++++ b/KernelSU/kernel/supercall/dispatch.c	2026-12-16 02:16:21
+@@ -3,6 +3,10 @@
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
+ #include <linux/version.h>
++#include <linux/init_task.h>
++#include <linux/sched.h>
++#include <linux/sched/signal.h>
++#include <linux/spinlock.h>
+ 
+ #include "uapi/supercall.h"
+ #include "supercall/internal.h"
