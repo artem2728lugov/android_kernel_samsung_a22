@@ -1,0 +1,14 @@
+--- a/KernelSU/kernel/infra/su_mount_ns.c	2026-12-16 00:49:05
++++ b/KernelSU/kernel/infra/su_mount_ns.c	2026-12-16 00:49:05
+@@ -13,7 +13,11 @@
+ #include <linux/syscalls.h>
+ #include <linux/task_work.h>
+ #include <linux/version.h>
++#if defined(__has_include)
++#if __has_include(<uapi/linux/mount.h>)
+ #include <uapi/linux/mount.h>
++#endif
++#endif
+ 
+ #include "arch.h"
+ #include "klog.h" // IWYU pragma: keep
