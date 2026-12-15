@@ -1,0 +1,172 @@
+name: Build Galaxy A22 kernel with KernelSU
+
+# One-off laboratory build for SM-A225F (a22), kernel 4.14.186,
+# firmware A225FXXSBDYE1. Source: Samsung OSRC A225FXXSBDYE1
+# (MaxShevPovar/android_kernel_samsung_a22, commit 5ae8edc621fc).
+#
+# The workflow only builds and uploads Image + config. It does not
+# package or flash a boot image and does not touch any phone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "stock (no KernelSU) or ksu (KernelSU v3.2.2 trial)"
+        required: true
+        default: ksu
+        type: choice
+        options:
+          - ksu
+          - stock
+      ksu_ref:
+        description: "KernelSU tag/commit to integrate when variant=ksu"
+        required: false
+        default: v3.2.2
+        type: string
+      extra_patches:
+        description: "Apply patches/*.patch before build (true/false)"
+        required: false
+        default: "true"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev python3 xz-utils cpio rsync
+
+      - name: Download AOSP clang r383902 and GCC 4.9 aarch64
+        run: |
+          set -euo pipefail
+          mkdir -p toolchain/clang/host/linux-x86/clang-r383902
+          mkdir -p toolchain/gcc/linux-x86/aarch64
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
+            'https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902b.tar.gz' \
+            -o /tmp/clang.tar.gz
+          tar -xzf /tmp/clang.tar.gz -C toolchain/clang/host/linux-x86/clang-r383902
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
+            'https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/heads/android11-release.tar.gz' \
+            -o /tmp/gcc.tar.gz
+          tar -xzf /tmp/gcc.tar.gz -C toolchain/gcc/linux-x86/aarch64
+          chmod +x toolchain/clang/host/linux-x86/clang-r383902/bin/clang
+          ls -l toolchain/gcc/linux-x86/aarch64/aarch64-linux-android/bin/aarch64-linux-androidkernel-ld
+          toolchain/clang/host/linux-x86/clang-r383902/bin/clang --version | head -2
+
+      - name: Integrate KernelSU ${{ inputs.ksu_ref }}
+        if: inputs.variant == 'ksu'
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${{ inputs.ksu_ref }}" \
+            https://github.com/tiann/KernelSU.git KernelSU
+          git -C KernelSU log -1 --format='%H %ci %s'
+          ln -s ../KernelSU/kernel drivers/kernelsu
+          printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          grep -n 'kernelsu' drivers/Makefile drivers/Kconfig | head
+
+      - name: Apply laboratory patches
+        if: inputs.variant == 'ksu' && inputs.extra_patches == 'true'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          patches=(patches/*.patch)
+          if [ ${#patches[@]} -eq 0 ]; then
+            echo "no patches"
+            exit 0
+          fi
+          for p in "${patches[@]}"; do
+            echo "== $p"
+            patch -p1 --forward --no-backup-if-mismatch < "$p" || {
+              echo "patch failed: $p"; exit 1;
+            }
+          done
+
+      - name: Build kernel
+        run: |
+          set -euo pipefail
+          export ARCH=arm64
+          export CROSS_COMPILE="$PWD/toolchain/gcc/linux-x86/aarch64/aarch64-linux-android/bin/aarch64-linux-androidkernel-"
+          export CC="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin/clang"
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export PATH="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin:$PWD/toolchain/gcc/linux-x86/aarch64/aarch64-linux-android/bin:$PATH"
+          if [ "${{ inputs.variant }}" = "ksu" ]; then
+            DEFCONFIG=a22_ksu_defconfig
+          else
+            DEFCONFIG=a22_defconfig
+          fi
+          make O=out "$DEFCONFIG" 2>&1 | tee build.log
+          if [ "${{ inputs.variant }}" = "ksu" ]; then
+            scripts/config --file out/.config \
+              -e KPROBES -e KPROBE_EVENTS -e KSU \
+              -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957"
+            make O=out olddefconfig 2>&1 | tee -a build.log
+          fi
+          make O=out -j"$(nproc)" KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
+            2>&1 | tee -a build.log
+          echo "=== kernelrelease"
+          make O=out kernelrelease | tee -a build.log
+          echo "=== KSU config"
+          grep -E 'CONFIG_(KSU|KPROBES|KPROBE_EVENTS|LOCALVERSION)' out/.config | tee -a build.log
+          ls -l out/arch/arm64/boot/Image
+          file out/arch/arm64/boot/Image
+
+      - name: Collect outputs
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          if [ -f out/arch/arm64/boot/Image ]; then
+            cp out/arch/arm64/boot/Image artifacts/Image
+            sha256sum artifacts/Image
+          fi
+          [ -f out/.config ] && cp out/.config artifacts/.config
+          [ -f out/System.map ] && cp out/System.map artifacts/System.map
+          [ -f out/Module.symvers ] && cp out/Module.symvers artifacts/Module.symvers
+          cp build.log artifacts/build.log 2>/dev/null || true
+          cp -r KernelSU artifacts/KernelSU 2>/dev/null || true
+          (cd artifacts && find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS) || true
+          ls -la artifacts
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a22-${{ inputs.variant }}-${{ inputs.ksu_ref }}-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo '## A22 kernel build'
+            echo ''
+            echo "variant: ${{ inputs.variant }}"
+            echo "ksu_ref: ${{ inputs.ksu_ref }}"
+            echo ''
+            if [ -f artifacts/Image ]; then
+              echo '### Image'
+              sha256sum artifacts/Image
+              ls -l artifacts/Image
+            fi
+            if [ -f artifacts/.config ]; then
+              echo ''
+              echo '### config'
+              grep -E 'CONFIG_(KSU|KPROBES|LOCALVERSION)' artifacts/.config || true
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
