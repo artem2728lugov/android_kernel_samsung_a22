@@ -1,0 +1,15 @@
+--- a/KernelSU/kernel/infra/kernel_compat.h
++++ b/KernelSU/kernel/infra/kernel_compat.h
+@@ -240,6 +240,12 @@
+ {
+     return inode->i_security;
+ }
++#endif
++
++/* a22_compat.h is force-included and renames selinux_cred; undo that here so
++ * this legacy helper keeps its own name and does not redefine the wrapper. */
++#ifdef selinux_cred
++#undef selinux_cred
+ #endif
+ 
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 1, 0) && !defined(KSU_HAS_SELINUX_CRED)
