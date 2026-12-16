@@ -9,6 +9,18 @@
  void ksu_stop_input_hook_runtime(void);
  
  #endif
+--- a/KernelSU/kernel/runtime/boot_event.c
++++ b/KernelSU/kernel/runtime/boot_event.c
+@@ -27,6 +27,9 @@
+ 
+     ksu_load_allow_list();
+     ksu_observer_init();
++    /* Package observation is stubbed on 4.14; find the manager here so the
++     * setresuid hook can recognise it and install the supercall fd. */
++    track_throne(false);
+     // Sanity check for safe mode only needs early-boot input samples.
+     ksu_stop_input_hook_runtime();
+ }
 --- a/KernelSU/kernel/feature/sucompat.h
 +++ b/KernelSU/kernel/feature/sucompat.h
 @@ -12,5 +12,7 @@
