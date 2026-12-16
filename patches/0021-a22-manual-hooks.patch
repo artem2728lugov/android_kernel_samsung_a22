@@ -34,7 +34,7 @@
 \ No newline at end of file
 --- a/KernelSU/kernel/feature/sucompat.c
 +++ b/KernelSU/kernel/feature/sucompat.c
-@@ -14,7 +14,9 @@
+@@ -14,8 +14,11 @@
  #include <linux/uaccess.h>
  #include <asm/current.h>
  #include <linux/cred.h>
@@ -42,9 +42,30 @@
  #include <linux/fs.h>
 +#include <linux/string.h>
  #include <linux/types.h>
++#include <linux/moduleparam.h>
  #include <linux/version.h>
  #include <linux/sched/task_stack.h>
-@@ -171,6 +173,35 @@
+ #include <linux/ptrace.h>
+@@ -33,6 +36,18 @@
+ 
+ bool ksu_su_compat_enabled __read_mostly = true;
+ 
++/* A22 diagnostics: world-readable counters for field debugging without su. */
++unsigned int ksu_a22_exec_calls;
++unsigned int ksu_a22_su_seen;
++unsigned int ksu_a22_su_replaced;
++unsigned int ksu_a22_su_compat_value;
++unsigned int ksu_a22_su_allowed_value;
++module_param_named(a22_exec_calls, ksu_a22_exec_calls, uint, 0444);
++module_param_named(a22_su_seen, ksu_a22_su_seen, uint, 0444);
++module_param_named(a22_su_replaced, ksu_a22_su_replaced, uint, 0444);
++module_param_named(a22_su_compat, ksu_a22_su_compat_value, uint, 0444);
++module_param_named(a22_su_allowed, ksu_a22_su_allowed_value, uint, 0444);
++
+ static int su_compat_feature_get(u64 *value)
+ {
+     *value = ksu_su_compat_enabled ? 1 : 0;
+@@ -171,9 +186,49 @@
      return ksu_syscall_table[orig_nr](regs);
  }
  
@@ -59,30 +80,52 @@
 +    if (!filename->name)
 +        return 0;
 +
++    ksu_a22_exec_calls++;
++
 +    /* Drive init/second-stage/zygote bookkeeping and post-fs-data. */
 +    ksu_handle_execveat_ksud(filename->name, (struct user_arg_ptr *)argv);
 +
-+    if (!ksu_su_compat_enabled)
-+        return 0;
-+    if (!ksu_is_allow_uid_for_current(current_uid().val))
-+        return 0;
-+    if (strcmp(filename->name, SU_PATH))
-+        return 0;
++    if (!strcmp(filename->name, SU_PATH)) {
++        ksu_a22_su_seen++;
++        ksu_a22_su_compat_value = ksu_su_compat_enabled;
++        ksu_a22_su_allowed_value = ksu_is_allow_uid_for_current(current_uid().val);
++        if (!ksu_a22_su_compat_value || !ksu_a22_su_allowed_value)
++            return 0;
 +
-+    if (escape_with_root_profile())
-+        return -EINVAL;
++        if (escape_with_root_profile())
++            return -EINVAL;
 +
-+    pr_info("manual sucompat: %s -> %s\n", SU_PATH, KSUD_PATH);
-+    memcpy((void *)filename->name, KSUD_PATH, sizeof(KSUD_PATH));
++        ksu_a22_su_replaced++;
++        pr_info("manual sucompat: %s -> %s\n", SU_PATH, KSUD_PATH);
++        memcpy((void *)filename->name, KSUD_PATH, sizeof(KSUD_PATH));
++        return 0;
++    }
++
 +    return 0;
 +}
 +
  // sucompat: permitted process can execute 'su' to gain root access.
  void ksu_sucompat_init()
  {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
++    /* Lab default for 4.14 manual hooks: no ksud daemon to restore the
++     * persisted feature state at boot, so start enabled. */
++    ksu_su_compat_enabled = true;
++#endif
+     if (ksu_register_feature_handler(&su_compat_handler)) {
+         pr_err("Failed to register su_compat feature handler\n");
+     }
 --- a/KernelSU/kernel/hook/setuid_hook.c
 +++ b/KernelSU/kernel/hook/setuid_hook.c
-@@ -21,10 +21,15 @@
+@@ -13,6 +13,7 @@
+ #include <linux/uidgid.h>
+ 
+ #include "policy/allowlist.h"
++#include "policy/app_profile.h"
+ #include "hook/setuid_hook.h"
+ #include "klog.h" // IWYU pragma: keep
+ #include "manager/manager_identity.h"
+@@ -21,13 +22,21 @@
  #include "hook/tp_marker.h"
  #include "feature/kernel_umount.h"
  
@@ -98,6 +141,22 @@
      pr_info("handle_setresuid from %d to %d\n", old_uid, new_uid);
  
      if (unlikely(is_uid_manager(new_uid))) {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
++        disable_seccomp();
++#endif
+         spin_lock_irq(&current->sighand->siglock);
+         ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
+         ksu_set_task_tracepoint_flag(current);
+@@ -39,6 +48,9 @@
+     }
+ 
+     if (ksu_is_allow_uid_for_current(new_uid)) {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
++        disable_seccomp();
++#endif
+         if (current->seccomp.mode == SECCOMP_MODE_FILTER && current->seccomp.filter) {
+             spin_lock_irq(&current->sighand->siglock);
+             ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
 --- a/KernelSU/kernel/hook/arm64/syscall_hook.c
 +++ b/KernelSU/kernel/hook/arm64/syscall_hook.c
 @@ -208,6 +208,14 @@

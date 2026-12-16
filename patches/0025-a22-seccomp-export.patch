@@ -1,0 +1,21 @@
+--- a/KernelSU/kernel/policy/app_profile.c
++++ b/KernelSU/kernel/policy/app_profile.c
+@@ -63,7 +63,7 @@
+ 
+ void seccomp_filter_release(struct task_struct *tsk);
+ 
+-static void disable_seccomp(void)
++void disable_seccomp(void)
+ {
+     // Ported from BakaSU's 4.14 path: put_seccomp_filter() is valid while
+     // current->sighand->siglock is held, and 4.14 has no filter_count.
+--- a/KernelSU/kernel/policy/app_profile.h
++++ b/KernelSU/kernel/policy/app_profile.h
+@@ -3,6 +3,7 @@
+ 
+ // Escalate current process to root with the appropriate profile
+ int escape_with_root_profile(void);
++void disable_seccomp(void);
+ 
+ void escape_to_root_for_init(void);
+ 

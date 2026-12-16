@@ -105,6 +105,9 @@ jobs:
           export CC="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin/clang"
           export CLANG_TRIPLE=aarch64-linux-gnu-
           export PATH="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin:$PWD/toolchain/gcc/linux-x86/aarch64/bin:$PATH"
+          # Keep the environment LOCALVERSION: setlocalversion must not append
+          # "+" to the vendor vermagic 4.14.186-27270957.
+          export LOCALVERSION="-27270957"
           if [ "${{ inputs.variant }}" = "ksu" ]; then
             DEFCONFIG=a22_ksu_defconfig
           else
@@ -112,7 +115,7 @@ jobs:
           fi
           make O=out "$DEFCONFIG" 2>&1 | tee build.log
           scripts/config --file out/.config \
-            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957"
+            -d LOCALVERSION_AUTO --set-str LOCALVERSION ""
           if [ "${{ inputs.variant }}" = "ksu" ]; then
             scripts/config --file out/.config -e KPROBES -e KPROBE_EVENTS -e KSU -e KSU_DEBUG
           fi
