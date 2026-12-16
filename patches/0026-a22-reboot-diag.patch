@@ -1,0 +1,48 @@
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -282,6 +282,10 @@
+  *
+  * reboot doesn't sync: do that yourself before calling this.
+  */
++#ifdef CONFIG_KSU
++extern int ksu_handle_sys_reboot_manual(int magic1, int magic2, unsigned int cmd, void __user **arg);
++#endif
++
+ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 		void __user *, arg)
+ {
+@@ -289,6 +293,11 @@
+ 	char buffer[256];
+ 	int ret = 0;
+ 
++#ifdef CONFIG_KSU
++	if (ksu_handle_sys_reboot_manual(magic1, magic2, cmd, &arg))
++		return 0;
++#endif
++
+ 	/* We only trust the superuser with rebooting the system. */
+ 	if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))
+ 		return -EPERM;
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -911,7 +911,8 @@
+ 	return msg->text_len;
+ }
+ 
+-int dmesg_restrict = IS_ENABLED(CONFIG_SECURITY_DMESG_RESTRICT);
++/* A22 laboratory: allow the shell to read boot/panic logs without root. */
++int dmesg_restrict = 0;
+ 
+ static int syslog_action_restricted(int type)
+ {
+--- a/fs/pstore/inode.c
++++ b/fs/pstore/inode.c
+@@ -453,7 +453,7 @@
+ 
+ 	inode = pstore_get_inode(sb);
+ 	if (inode) {
+-		inode->i_mode = S_IFDIR | 0750;
++		inode->i_mode = S_IFDIR | 0755;
+ 		inode->i_op = &pstore_dir_inode_operations;
+ 		inode->i_fop = &simple_dir_operations;
+ 		inc_nlink(inode);

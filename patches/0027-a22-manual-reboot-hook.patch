@@ -1,0 +1,61 @@
+--- a/KernelSU/kernel/supercall/supercall.c
++++ b/KernelSU/kernel/supercall/supercall.c
+@@ -85,6 +85,35 @@
+     kfree(tw);
+ }
+ 
++/*
++ * A22 4.14 manual reboot hook. Called synchronously from kernel/reboot.c
++ * before the syscall capability/magic checks, mirroring BakaSU. Returns 1
++ * when the KSU fd install was handled and the normal reboot must be skipped.
++ */
++int ksu_handle_sys_reboot_manual(int magic1, int magic2, unsigned int cmd, void __user **arg)
++{
++    int fd;
++
++    if (magic1 != KSU_INSTALL_MAGIC1)
++        return 0;
++    if (magic2 != KSU_INSTALL_MAGIC2)
++        return 0;
++
++    fd = ksu_install_fd();
++    pr_info("manual install ksu fd: %d for pid %d\n", fd, current->pid);
++    if (fd < 0)
++        return 0;
++    if (copy_to_user((int __user *)*arg, &fd, sizeof(fd))) {
++        pr_err("manual install fd reply err\n");
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
++        close_fd(fd);
++#else
++        sys_close(fd);
++#endif
++    }
++    return 1;
++}
++
+ static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
+ {
+     struct pt_regs *real_regs = PT_REAL_REGS(regs);
+@@ -122,16 +151,22 @@
+ 
+     ksu_supercall_dump_commands();
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+     rc = register_kprobe(&reboot_kp);
+     if (rc) {
+         pr_err("reboot kprobe failed: %d\n", rc);
+     } else {
+         pr_info("reboot kprobe registered successfully\n");
+     }
++#else
++    pr_info("manual reboot hook enabled (no kprobe on 4.14)\n");
++#endif
+ }
+ 
+ void ksu_supercalls_exit(void)
+ {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+     unregister_kprobe(&reboot_kp);
++#endif
+     ksu_supercall_cleanup_state();
+ }
