@@ -110,7 +110,8 @@ jobs:
           fi
           make O=out "$DEFCONFIG" 2>&1 | tee build.log
           scripts/config --file out/.config \
-            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957"
+            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957" \
+            -e KALLSYMS -e KALLSYMS_ALL
           if [ "${{ inputs.variant }}" = "ksu" ]; then
             scripts/config --file out/.config -e KPROBES -e KPROBE_EVENTS -e KSU -e KSU_DEBUG
           fi
@@ -120,7 +121,7 @@ jobs:
           echo "=== kernelrelease"
           make O=out kernelrelease | tee -a build.log
           echo "=== KSU config"
-          grep -E 'CONFIG_(KSU|KPROBES|KPROBE_EVENTS|LOCALVERSION)' out/.config | tee -a build.log
+          grep -E 'CONFIG_(KSU|KPROBES|KPROBE_EVENTS|LOCALVERSION|KALLSYMS)' out/.config | tee -a build.log
           ls -l out/arch/arm64/boot/Image
           file out/arch/arm64/boot/Image
 
@@ -167,6 +168,6 @@ jobs:
             if [ -f artifacts/.config ]; then
               echo ''
               echo '### config'
-              grep -E 'CONFIG_(KSU|KPROBES|LOCALVERSION)' artifacts/.config || true
+              grep -E 'CONFIG_(KSU|KPROBES|LOCALVERSION|KALLSYMS)' artifacts/.config || true
             fi
           } >> "$GITHUB_STEP_SUMMARY"
