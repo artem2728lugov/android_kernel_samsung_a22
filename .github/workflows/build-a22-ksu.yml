@@ -103,6 +103,7 @@ jobs:
           export CC="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin/clang"
           export CLANG_TRIPLE=aarch64-linux-gnu-
           export PATH="$PWD/toolchain/clang/host/linux-x86/clang-r383902/bin:$PWD/toolchain/gcc/linux-x86/aarch64/bin:$PATH"
+          export LOCALVERSION="-27270957"
           if [ "${{ inputs.variant }}" = "ksu" ]; then
             DEFCONFIG=a22_ksu_defconfig
           else
@@ -110,7 +111,7 @@ jobs:
           fi
           make O=out "$DEFCONFIG" 2>&1 | tee build.log
           scripts/config --file out/.config \
-            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-27270957" \
+            -d LOCALVERSION_AUTO --set-str LOCALVERSION "" \
             -e KALLSYMS -e KALLSYMS_ALL
           if [ "${{ inputs.variant }}" = "ksu" ]; then
             scripts/config --file out/.config -e KPROBES -e KPROBE_EVENTS -e KSU -e KSU_DEBUG
